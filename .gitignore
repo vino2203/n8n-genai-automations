@@ -1,0 +1,10 @@
+# Never commit secrets or raw exports with credentials
+.env
+.env.*
+*.pem
+client_secret*.json
+credentials*.json
+*.credentials.json
+Neo4j-*.txt
+raw_exports/
+.DS_Store

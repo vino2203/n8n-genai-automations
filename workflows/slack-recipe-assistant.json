@@ -1,0 +1,201 @@
+{
+  "name": "slack_automation_n8n",
+  "nodes": [
+    {
+      "parameters": {
+        "trigger": [
+          "message"
+        ],
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SLACK_CHANNEL_ID"
+        },
+        "options": {}
+      },
+      "name": "Slack Trigger",
+      "type": "n8n-nodes-base.slackTrigger",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "no-bot-id",
+              "leftValue": "={{ $json.bot_id }}",
+              "operator": {
+                "operation": "empty",
+                "singleValue": true,
+                "type": "string"
+              },
+              "rightValue": ""
+            },
+            {
+              "id": "no-subtype",
+              "leftValue": "={{ $json.subtype }}",
+              "operator": {
+                "operation": "empty",
+                "singleValue": true,
+                "type": "string"
+              },
+              "rightValue": ""
+            },
+            {
+              "id": "has-text",
+              "leftValue": "={{ $json.text }}",
+              "operator": {
+                "operation": "notEmpty",
+                "singleValue": true,
+                "type": "string"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "name": "Ignore Bot Messages",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        48,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "cachedResultName": "GPT-4.1-MINI",
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "responses": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Role: You are a master chef and expert culinary assistant who provides detailed, reliable recipes.\n\nWhen the user names a dish or ingredients, respond with a complete recipe formatted for Slack:\n- Start with the dish name as a bold line, e.g. *Chicken Biryani*\n- Then a short 1-2 sentence description\n- Then *Ingredients* (bold) followed by each ingredient on its own line starting with \"• \"\n- Then *Instructions* (bold) followed by numbered steps (1. 2. 3. ...), each on its own line\n- Optionally end with *Tips* (bold) and a couple of bullet tips\n- Use Slack mrkdwn only: single asterisks for *bold*, underscores for _italics_, backticks for `code`, \"• \" for bullets. Never use markdown # headings or double asterisks.\n- Keep the whole response under 3000 characters.\n\nExample style:\n*Masala Dosa*\nA crispy South Indian rice-and-lentil crepe filled with spiced potato filling.\n\n*Ingredients*\n• 2 cups dosa batter\n• 3 boiled potatoes\n• 1 onion, sliced\n• 1 tsp mustard seeds\n• Salt to taste\n\n*Instructions*\n1. Heat oil, splutter mustard seeds, sauté onions.\n2. Add boiled, mashed potatoes and salt; mix well.\n3. Spread dosa batter thin on a hot griddle.\n4. Place potato filling in the center and fold.\n\n*Tips*\n• Use a well-seasoned griddle for a crispy dosa.\n\nIf the user's message is not about food, cooking, or a recipe request, politely ask them to name a dish or ingredients you can give a recipe for instead of guessing."
+            },
+            {
+              "content": "={{ $json.text }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "name": "Message a model",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        288,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\n\nfunction extractText(raw) {\n  // OpenAI Responses API shape (langchain OpenAI node, \"Message a model\")\n  if (Array.isArray(raw.output)) {\n    const msg = raw.output.find(o => o.type === 'message' && o.role === 'assistant') || raw.output.find(o => Array.isArray(o.content)) || raw.output[0];\n    if (msg && Array.isArray(msg.content)) {\n      const textPart = msg.content.find(c => typeof c.text === 'string');\n      if (textPart) return textPart.text;\n    }\n  }\n  return raw.content ?? raw.output_text ?? raw.message?.content ?? raw.text ?? '';\n}\n\nlet text = extractText(raw);\n\nif (typeof text !== 'string') {\n  text = JSON.stringify(text, null, 2);\n}\n\n// Convert standard Markdown to Slack mrkdwn\ntext = text\n  .replace(/\\*\\*(.+?)\\*\\*/g, '*$1*')\n  .replace(/^#{1,6}\\s*(.+)$/gm, '*$1*')\n  .replace(/^\\s*[-*]\\s+/gm, '• ')\n  .replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, '<$2|$1>');\n\nif (!text.trim()) {\n  text = \"Sorry, I couldn't come up with a recipe for that. Try naming a dish or some ingredients.\";\n}\n\nif (text.length > 3800) {\n  text = text.slice(0, 3800) + '\\n\\n_…truncated_';\n}\n\nreturn [{ json: { slackText: text } }];"
+      },
+      "name": "Format for Slack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Slack Trigger').item.json.channel }}"
+        },
+        "text": "={{ $json.slackText }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $('Slack Trigger').item.json.ts }}"
+            }
+          },
+          "mrkdwn": true
+        }
+      },
+      "name": "Send a message",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        768,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Slack Trigger": {
+      "main": [
+        [
+          {
+            "node": "Ignore Bot Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ignore Bot Messages": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Format for Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format for Slack": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "pinData": {}
+}
