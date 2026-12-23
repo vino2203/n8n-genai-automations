@@ -51,17 +51,20 @@ Upload a messy student-enrollment CSV through an n8n form and get clean, validat
 ---
 
 ## 3. Telegram → Google Sheets Customer Assistant
-**File:** [`workflows/telegram-gsheet-customer-assistant.json`](workflows/telegram-gsheet-customer-assistant.json) · 5 nodes
+**File:** [`workflows/telegram-gsheet-customer-assistant.json`](workflows/telegram-gsheet-customer-assistant.json) · 8 nodes
 
-A Telegram bot that reads customer records from Google Sheets and replies with an LLM-drafted payment-status message.
+A Telegram bot that looks up the sender's record in Google Sheets and replies with an LLM-drafted payment-status message: paid, partly paid, or pending.
 
 **Flow**
-1. **Telegram Trigger** receives a message.
-2. **Google Sheets** reads the enrollment rows (name, enrolled date, fee paid).
-3. **If** the message has text, **OpenAI** (GPT-4.1-mini) writes a short, professional message: a thank-you for a received payment, or a polite reminder for a pending one.
-4. **Telegram** sends the message back to the chat.
+1. **Telegram Trigger** receives a message. The person sends their name as it appears in the sheet.
+2. **If** the message has text, **Google Sheets** reads the enrollment rows.
+3. A **Code** node finds the row whose `Name` matches the message (case and spaces ignored) and works out the status and balance from the sheet. If `Amount_Due` and `Amount_Paid` are filled, the status is `paid`, `partial` or `pending`, with `balance = Amount_Due - Amount_Paid`. Older sheets with only a yes/no `Fee_Paid` column still work and give `paid` or `pending`.
+4. **If** a record was found, **OpenAI** (GPT-4.1-mini) writes a short, professional message: a thank-you for a full payment, a thank-you for the amount received plus the remaining balance for a partial payment, or a polite reminder for a pending one. The model only words the message; it is told not to calculate or change any amount.
+5. **Telegram** sends the message back to the chat. If no record matches, the bot asks the person to send their name exactly as given at enrollment.
 
-**Nodes / tools:** Telegram Trigger, Google Sheets, If, OpenAI (Message a model), Telegram
+**Sheet columns:** `Name`, `Enrolled_Date`, `Amount_Due`, `Amount_Paid` (or the older `Fee_Paid` yes/no). Amounts like `5000`, `5,000`, `₹5,000` or `Rs. 5000` are all read as 5000.
+
+**Nodes / tools:** Telegram Trigger, If, Google Sheets, Code (JavaScript), OpenAI (Message a model), Telegram
 
 **Credentials needed:** Telegram API, Google Sheets OAuth2, OpenAI. Set your own spreadsheet in the *Get row(s) in sheet* node (it's set to `YOUR_GOOGLE_SHEET_ID` now).
 
