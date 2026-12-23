@@ -18,78 +18,6 @@
     },
     {
       "parameters": {
-        "documentId": {
-          "__rl": true,
-          "value": "YOUR_GOOGLE_SHEET_ID",
-          "mode": "list",
-          "cachedResultName": "student_enrollment_raw",
-          "cachedResultUrl": ""
-        },
-        "sheetName": {
-          "__rl": true,
-          "value": 0,
-          "mode": "list",
-          "cachedResultName": "student_enrollment_raw",
-          "cachedResultUrl": ""
-        },
-        "combineFilters": "OR",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.7,
-      "position": [
-        224,
-        0
-      ],
-      "name": "Get row(s) in sheet"
-    },
-    {
-      "parameters": {
-        "modelId": {
-          "__rl": true,
-          "value": "gpt-4.1-mini",
-          "mode": "list",
-          "cachedResultName": "GPT-4.1-MINI"
-        },
-        "responses": {
-          "values": [
-            {
-              "content": "=Role: You are an automated customer service assistant working inside an n8n workflow.\n\nTask: Draft a short, professional message to a customer informing them whether their payment has been successfully received or is still pending.\n\nInput Data:\nName:  {{ $json.Name }}\nDate: {{ $json.Enrolled_Date }}\nStatus: {{ $json.Fee_Paid }}\n\nInstructions:\n- If Status is \"yes\" (or paid), thank them for the successful payment on the given date.\n- If Status is \"no\" (or pending), remind them the payment scheduled for the given date is pending.\n- Provide ONLY the final message text. Do not include any markdown, conversational filler, or explanations.\n- Sign off with: Regards, Vinoth Kumar."
-            }
-          ]
-        },
-        "simplify": false,
-        "builtInTools": {},
-        "options": {}
-      },
-      "type": "@n8n/n8n-nodes-langchain.openAi",
-      "typeVersion": 2.3,
-      "position": [
-        672,
-        0
-      ],
-      "name": "Message a model"
-    },
-    {
-      "parameters": {
-        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
-        "text": "={{ $json.output[0].content[0].text }}",
-        "additionalFields": {
-          "appendAttribution": false
-        }
-      },
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "position": [
-        1040,
-        0
-      ],
-      "name": "Send a text message",
-      "executeOnce": true,
-      "onError": "continueErrorOutput"
-    },
-    {
-      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -116,14 +44,158 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
+        224,
+        0
+      ],
+      "name": "Has text?"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "student_enrollment_raw",
+          "cachedResultUrl": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 0,
+          "mode": "list",
+          "cachedResultName": "student_enrollment_raw",
+          "cachedResultUrl": ""
+        },
+        "combineFilters": "OR",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
         448,
         0
       ],
-      "name": "If"
+      "name": "Get row(s) in sheet"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Find the sender's row and work out the payment status from the sheet.\n// The model only words the message; every number comes from here.\nconst raw = ($('Telegram Trigger').first().json.message.text || '').trim();\nconst query = raw.toLowerCase();\nconst rows = $input.all().map(i => i.json);\nconst row = rows.find(r => String(r.Name || '').trim().toLowerCase() === query);\n\nif (!row) {\n  return [{ json: { found: false, query: raw } }];\n}\n\nconst num = v => {\n  const m = String(v ?? '').replace(/,/g, '').match(/\\d+(\\.\\d+)?/);\n  return m ? parseFloat(m[0]) : null;\n};\nconst due = num(row.Amount_Due);\n// An empty Amount_Paid next to an Amount_Due counts as nothing paid yet\nconst paid = due !== null ? (num(row.Amount_Paid) ?? 0) : null;\n\nlet status;\nlet balance = null;\nif (due !== null && paid !== null) {\n  balance = Math.max(due - paid, 0);\n  if (paid <= 0) status = 'pending';\n  else if (balance === 0) status = 'paid';\n  else status = 'partial';\n} else {\n  // Older sheets with only a yes/no Fee_Paid column\n  const flag = String(row.Fee_Paid || '').trim().toLowerCase();\n  status = ['yes', 'paid', 'true'].includes(flag) ? 'paid' : 'pending';\n}\n\nreturn [{\n  json: {\n    found: true,\n    name: row.Name,\n    date: row.Enrolled_Date,\n    status,\n    amount_due: due,\n    amount_paid: paid,\n    balance,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "name": "Find record and balance"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "5b1d3c2e-8f4a-4e0b-9c61-2a7d0f3e9b11",
+              "leftValue": "={{ $json.found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        896,
+        0
+      ],
+      "name": "Record found?"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4.1-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Role: You are an automated customer service assistant working inside an n8n workflow.\n\nTask: Draft a short, professional message to a customer about the status of their fee payment.\n\nInput Data:\nName: {{ $json.name }}\nDate: {{ $json.date }}\nStatus: {{ $json.status }}\nAmount due: {{ $json.amount_due }}\nAmount paid: {{ $json.amount_paid }}\nBalance: {{ $json.balance }}\n\nInstructions:\n- If Status is \"paid\", thank them for the full payment.\n- If Status is \"partial\", thank them for the amount received and clearly state the remaining balance.\n- If Status is \"pending\", politely remind them that the payment scheduled for the given date is pending, and mention the amount due if it is given.\n- Use only the numbers above. Do not calculate or change any amount. If an amount is empty, leave it out.\n- Provide ONLY the final message text. Do not include any markdown, conversational filler, or explanations.\n- Sign off with: Regards, Vinoth Kumar."
+            }
+          ]
+        },
+        "simplify": false,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1120,
+        -100
+      ],
+      "name": "Message a model"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.output[0].content[0].text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1488,
+        -100
+      ],
+      "name": "Send a text message",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "=Sorry, I couldn't find a record for \"{{ $json.query }}\". Please send your name exactly as it was given at enrollment.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        200
+      ],
+      "name": "Reply: not found",
+      "onError": "continueErrorOutput"
     }
   ],
   "connections": {
     "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Has text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has text?": {
       "main": [
         [
           {
@@ -138,7 +210,36 @@
       "main": [
         [
           {
-            "node": "If",
+            "node": "Find record and balance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find record and balance": {
+      "main": [
+        [
+          {
+            "node": "Record found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record found?": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: not found",
             "type": "main",
             "index": 0
           }
@@ -150,17 +251,6 @@
         [
           {
             "node": "Send a text message",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "If": {
-      "main": [
-        [
-          {
-            "node": "Message a model",
             "type": "main",
             "index": 0
           }
